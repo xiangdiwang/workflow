@@ -1,0 +1,102 @@
+name: govflow-backend
+
+services:
+  web:
+    build: .
+    # container_name removed to avoid conflicts
+    command: uvicorn govflow.asgi:application --host 0.0.0.0 --port 8000 --proxy-headers --timeout-keep-alive 90
+    ports:
+      - "8000:8000"
+    env_file:
+      - ./settings.env          # ← 新增：加载阿里云等配置
+    environment:
+      DJANGO_SETTINGS_MODULE: govflow.settings
+      DEBUG: "1"                         # dev only
+      TZ: Asia/Shanghai                  # keep your original TZ
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/1
+      SCORING_MODEL_PATH: /app/models/current/model.pkl
+    volumes:
+      - .:/app
+      - media-data:/app/media
+      - models-data:/app/models
+    depends_on:
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "python - <<'PY'\nimport sys, socket; s=socket.socket(); s.settimeout(2); s.connect(('127.0.0.1',8000)); s.close(); print('ok')\nPY"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  redis:
+    image: redis:7
+    # container_name removed to avoid conflicts
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  celery-worker:
+    build: .
+    # container_name removed to avoid conflicts
+    command: bash -lc "celery -A govflow worker -l INFO"
+    env_file:
+      - ./settings.env          # ← 新增：加载阿里云等配置
+    environment:
+      DJANGO_SETTINGS_MODULE: govflow.settings
+      TZ: Asia/Shanghai
+      CELERY_BROKER_URL: ${CELERY_BROKER_URL:-redis://redis:6379/0}
+      CELERY_RESULT_BACKEND: ${CELERY_RESULT_BACKEND:-redis://redis:6379/1}
+    volumes:
+      - .:/app
+      - media-data:/app/media
+      - models-data:/app/models
+    depends_on:
+      redis:
+        condition: service_healthy
+      web:
+        condition: service_started
+    restart: unless-stopped
+
+  celery-beat:
+    build: .
+    # container_name removed to avoid conflicts
+    command: bash -lc "celery -A govflow beat -l INFO"
+    env_file:
+      - ./settings.env          # ← 新增：加载阿里云等配置
+    environment:
+      DJANGO_SETTINGS_MODULE: govflow.settings
+      TZ: Asia/Shanghai
+      CELERY_BROKER_URL: ${CELERY_BROKER_URL:-redis://redis:6379/0}
+      CELERY_RESULT_BACKEND: ${CELERY_RESULT_BACKEND:-redis://redis:6379/1}
+    volumes:
+      - .:/app
+      - media-data:/app/media
+      - models-data:/app/models
+    depends_on:
+      redis:
+        condition: service_healthy
+      web:
+        condition: service_started
+    restart: unless-stopped
+
+volumes:
+  redis-data:
+  media-data:
+  models-data:
+
+
+
+
+
+
+

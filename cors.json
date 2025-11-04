@@ -1,0 +1,7 @@
+﻿[
+  { "AllowedOrigin": ["*"],
+    "AllowedMethod": ["GET","PUT","HEAD"],
+    "AllowedHeader": ["*"],
+    "ExposeHeader": ["ETag","x-amz-request-id","x-amz-version-id"],
+    "MaxAgeSeconds": 3000 }
+]

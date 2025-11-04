@@ -1,0 +1,41 @@
+# ================= Backend/Frontend deps =================
+node_modules
+**/node_modules
+.pnpm
+**/.pnpm
+package-lock.json
+yarn.lock
+
+# ================= Frontend build outputs ================
+dist
+build
+**/dist
+**/build
+
+# ================= Python noise ==========================
+__pycache__
+**/__pycache__
+*.pyc
+**/*.pyc
+.mypy_cache
+.pytest_cache
+
+# ================= VCS/IDE/logs ==========================
+.git
+.gitignore
+.vscode
+.idea
+*.log
+**/*.log
+
+# ================= Media/static (按需) ====================
+media
+staticfiles
+
+# ================= Your training artifacts ================
+models/**
+data/**
+*.parquet
+*.joblib
+*.pkl
+!models/.keep

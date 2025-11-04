@@ -1,0 +1,159 @@
+name: govflow-backend
+
+networks:
+  appnet:
+    driver: bridge
+
+services:
+  web:
+    build: .
+    # 保留你原来的启动命令（运行时安装依赖 + migrate + daphne）
+    command: bash -lc "pip install -q daphne channels channels-redis djangorestframework-simplejwt && python manage.py migrate && daphne -b 0.0.0.0 -p 8000 govflow.asgi:application"
+    ports:
+      - "8000:8000"
+    env_file:
+      - ./settings.env
+    environment:
+      DJANGO_SETTINGS_MODULE: govflow.settings
+      DEBUG: "1"
+      TZ: Asia/Shanghai
+      # === 新增：明确告诉后端用这台 redis ===
+      CHANNELS_BACKEND: redis
+      REDIS_URL: redis://redis:6379/0
+
+      # Celery 也保持用这台 redis（你原有的保留）
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/1
+
+      # ---- OpenAI 环境变量（保留你原来的）----
+      OPENAI_API_KEY: ${OPENAI_API_KEY}
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-https://api.openai.com/v1}
+      OPENAI_DEFAULT_MODEL: ${OPENAI_DEFAULT_MODEL:-gpt-5}
+    volumes:
+      - .:/app
+      - media-data:/app/media
+      - models-data:/app/models
+    depends_on:
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_started
+    networks:
+      appnet:
+        aliases: [web]
+    restart: unless-stopped
+
+  celery:
+    build: .
+    command: bash -lc "celery -A govflow worker -l INFO --concurrency=2"
+    env_file:
+      - ./settings.env
+    environment:
+      DJANGO_SETTINGS_MODULE: govflow.settings
+      TZ: Asia/Shanghai
+
+      # === 跟 web 保持一致，显式传入 REDIS_URL（便于统一排查）===
+      REDIS_URL: redis://redis:6379/0
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/1
+
+      # ---- OpenAI 环境变量（保留）----
+      OPENAI_API_KEY: ${OPENAI_API_KEY}
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-https://api.openai.com/v1}
+      OPENAI_DEFAULT_MODEL: ${OPENAI_DEFAULT_MODEL:-gpt-5}
+    volumes:
+      - .:/app
+      - media-data:/app/media
+      - models-data:/app/models
+    depends_on:
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_started
+    networks:
+      appnet:
+        aliases: [celery]
+    restart: unless-stopped
+
+  celery-beat:
+    build: .
+    command: bash -lc "celery -A govflow beat -l INFO"
+    env_file:
+      - ./settings.env
+    environment:
+      DJANGO_SETTINGS_MODULE: govflow.settings
+      TZ: Asia/Shanghai
+
+      # === 同样显式传入 REDIS_URL ===
+      REDIS_URL: redis://redis:6379/0
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/1
+
+      # ---- OpenAI 环境变量（保留）----
+      OPENAI_API_KEY: ${OPENAI_API_KEY}
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-https://api.openai.com/v1}
+      OPENAI_DEFAULT_MODEL: ${OPENAI_DEFAULT_MODEL:-gpt-5}
+    volumes:
+      - .:/app
+      - media-data:/app/media
+      - models-data:/app/models
+    depends_on:
+      redis:
+        condition: service_healthy
+    networks:
+      appnet:
+        aliases: [celery-beat]
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"     # 本机调试需要；生产可去掉
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    volumes:
+      - redis-data:/data
+    networks:
+      appnet:
+        aliases: [redis]
+    restart: unless-stopped
+
+  minio:
+    image: minio/minio:latest
+    command: server /data --console-address ":9001"
+    ports:
+      - "9000:9000"   # S3 API
+      - "9001:9001"   # MinIO Console
+    env_file:
+      - ./settings.env
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ACCESS_KEY}
+      MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY}
+      TZ: Asia/Shanghai
+    volumes:
+      - minio-data:/data
+    networks:
+      appnet:
+        aliases: [minio]
+    restart: unless-stopped
+
+  clamav:
+    image: mkodockx/docker-clamav:alpine
+    ports:
+      - "3310:3310"
+    networks:
+      appnet:
+        aliases: [clamav]
+    restart: unless-stopped
+
+volumes:
+  redis-data:
+  media-data:
+  models-data:
+  minio-data:
+
+
+
